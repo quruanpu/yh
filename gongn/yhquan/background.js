@@ -142,6 +142,8 @@ const YhquanBackgroundRuntime = {
             tasks: info?.tasks || {}
         };
         if (info?.coupon_expire_at) node.coupon_expire_at = info.coupon_expire_at;
+        if (info?.provider_name) node.provider_name = info.provider_name;
+        if (info?.coupon_detail) node.coupon_detail = info.coupon_detail;
         return node;
     },
 

@@ -179,8 +179,11 @@ const XqYewu = {
                 provider_id: providerId,
                 couponId,
                 coupon_name: this.currentCoupon?.name || doc.coupon_name || '',
+                coupon_detail: doc.coupon_detail || '',
+                provider_name: doc.provider_name || '',
                 coupon_expire_at: newEndDate + ' 23:59:59',
                 updated_at: Date.now(),
+                tasks: doc.tasks || null,
                 activities
             });
             const coupon = window.YhquanModule?.state?.allCoupons?.find(c => String(c.id) === String(couponId));
