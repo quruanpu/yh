@@ -940,15 +940,15 @@ const HdYewu = {
         return `
             <div class="yhquan-hd-section">
                 <div class="yhquan-hd-section-title">
-                    <span>8. 是否共享</span>
+                    <span>8. 设置共享</span>
                 </div>
                 <div class="yhquan-hd-limit-row">
                     <div class="yhquan-hd-limit-item">
                         <label class="yhquan-hd-limit-label">是否共享</label>
                         <div class="yhquan-hd-select-wrap">
                             <select class="yhquan-hd-select" id="yhquan-hd-share-mode" ${disabled}>
-                                <option value="public"${value === 'public' ? ' selected' : ''}>共享</option>
-                                <option value="private"${value === 'private' ? ' selected' : ''}>私有</option>
+                                <option value="public"${value === 'public' ? ' selected' : ''}>是</option>
+                                <option value="private"${value === 'private' ? ' selected' : ''}>否</option>
                             </select>
                             <i class="fa-solid fa-chevron-down yhquan-hd-select-icon"></i>
                         </div>
