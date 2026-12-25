@@ -173,8 +173,8 @@ const HdYewu = {
                 end: endDate + ' 23:59:59'
             },
             activity_url: this.getActivityUrl(activityId),
-            access_pass: String(form?.accessPass || '').trim(),
             time_refresh_behavior: refreshBehavior,
+            access_pass: String(form?.accessPass || '').trim(),
             updated_at: Date.now()
         };
     },
@@ -682,6 +682,12 @@ const HdYewu = {
         return form.availableStatus === 'enabled' && form.shareMode === 'public';
     },
 
+    getAccessPassValue() {
+        if (this.isCreateMode || !this.activityId) return '';
+        const node = this.shareData?.activities?.[String(this.activityId)];
+        return String(node?.access_pass || '').trim();
+    },
+
     // ========== 渲染：数量设置 ==========
 
     renderLimitSettings() {
@@ -928,10 +934,9 @@ const HdYewu = {
     renderShareModeSection() {
         const availability = this.getAvailabilityValue();
         const value = this.getShareModeValue(availability);
-        const pass = String(this.shareData?.activities?.[String(this.activityId)]?.access_pass || '').trim();
-        const readOnly = availability !== 'enabled' || !!this.currentCoupon && this.isCouponInvalidForActivityOps();
-        const selectDisabled = readOnly ? 'disabled' : '';
-        const passDisabled = (value !== 'public' || readOnly) ? 'disabled' : '';
+        const disabled = availability !== 'enabled' ? 'disabled' : '';
+        const passDisabled = (disabled || value !== 'public' || this.isCouponInvalidForActivityOps()) ? 'disabled' : '';
+        const accessPass = YhquanGongju.escapeHtml(this.getAccessPassValue());
         return `
             <div class="yhquan-hd-section">
                 <div class="yhquan-hd-section-title">
@@ -939,9 +944,9 @@ const HdYewu = {
                 </div>
                 <div class="yhquan-hd-limit-row">
                     <div class="yhquan-hd-limit-item">
-                        <label class="yhquan-hd-limit-label" for="yhquan-hd-share-mode">共享状态</label>
+                        <label class="yhquan-hd-limit-label">是否共享</label>
                         <div class="yhquan-hd-select-wrap">
-                            <select class="yhquan-hd-select" id="yhquan-hd-share-mode" ${selectDisabled}>
+                            <select class="yhquan-hd-select" id="yhquan-hd-share-mode" ${disabled}>
                                 <option value="public"${value === 'public' ? ' selected' : ''}>共享</option>
                                 <option value="private"${value === 'private' ? ' selected' : ''}>私有</option>
                             </select>
@@ -949,8 +954,9 @@ const HdYewu = {
                         </div>
                     </div>
                     <div class="yhquan-hd-limit-item">
-                        <label class="yhquan-hd-limit-label" for="yhquan-hd-access-pass">访问口令</label>
-                        <input type="text" class="yhquan-hd-input" id="yhquan-hd-access-pass" placeholder="留空为公开共享" value="${YhquanGongju.escapeHtml(pass)}" ${passDisabled}>
+                        <label class="yhquan-hd-limit-label">访问口令</label>
+                        <input type="text" class="yhquan-hd-input" id="yhquan-hd-access-pass"
+                            placeholder="默认空（公开）" value="${accessPass}" ${passDisabled}>
                     </div>
                 </div>
             </div>
@@ -1052,9 +1058,6 @@ const HdYewu = {
         if (availableStatus !== 'enabled') {
             shareMode = 'private';
         }
-        const accessPass = availableStatus === 'enabled' && shareMode === 'public'
-            ? String(document.getElementById('yhquan-hd-access-pass')?.value || '').trim()
-            : '';
 
         return {
             keyword,
@@ -1067,7 +1070,7 @@ const HdYewu = {
             selectedAreaIds,
             availableStatus,
             shareMode,
-            accessPass,
+            accessPass: String(document.getElementById('yhquan-hd-access-pass')?.value || '').trim(),
             timeRefreshBehavior: availableStatus === 'enabled' && shareMode === 'public'
                 ? this.getSelectedTimeRefreshBehavior()
                 : 'manual'
@@ -1849,16 +1852,14 @@ const HdYewu = {
         const shareModeEl = document.getElementById('yhquan-hd-share-mode');
         if (!availabilityEl || !shareModeEl) return;
 
-        const readOnly = !!(this.currentCoupon && this.isCouponInvalidForActivityOps());
         const isEnabled = availabilityEl.value === 'enabled';
-        shareModeEl.disabled = !isEnabled || readOnly;
+        shareModeEl.disabled = !isEnabled;
         if (!isEnabled) {
             shareModeEl.value = 'private';
         }
-
-        const passInput = document.getElementById('yhquan-hd-access-pass');
-        if (passInput) {
-            passInput.disabled = !isEnabled || shareModeEl.value !== 'public' || readOnly;
+        const passEl = document.getElementById('yhquan-hd-access-pass');
+        if (passEl) {
+            passEl.disabled = !isEnabled || shareModeEl.value !== 'public' || !!this.isCouponInvalidForActivityOps();
         }
         this.syncTimeRefreshSettingButtonState();
     },
