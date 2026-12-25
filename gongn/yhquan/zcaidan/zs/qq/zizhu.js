@@ -32,19 +32,36 @@ const ZsZizhuYewu = {
         }, {});
     },
 
+    _subscriptionKey() {
+        return 'zizhu|coupons|provider_id|' + this.providerId;
+    },
+
+    // 订阅存活自检：仅看 unwatch 字段不够（外部按 key 退订后字段仍在会导致假活跃）
+    isListening() {
+        if (!this.unwatch || !this.callback || !this.providerId) return false;
+        const sub = window.SjkRealtime?.state?.subs?.get(this._subscriptionKey());
+        return !!sub && sub.callback === this.callback;
+    },
+
     async start() {
         const ready = await this.waitForRuntime();
         if (!ready) return;
 
         const providerId = await this.getProviderId();
-        if (!providerId || !window.SjkModule) return;
+        if (!providerId || !window.SjkModule || !window.SjkRealtime) return;
 
-        if (this.providerId === providerId && this.unwatch && this.callback) return;
+        if (String(this.providerId) === String(providerId) && this.isListening()) return;
         this.stop();
 
         this.providerId = providerId;
         this.callback = ({ docs }) => this.handleSnapshot(this._toSharingMap(docs));
-        this.unwatch = window.SjkModule.watchWhere('coupons', 'provider_id', providerId, this.callback);
+        // 使用专属订阅键，避免与页面共享状态 UI 监听 watchWhere 的默认 key 互相覆盖/误退订
+        this.unwatch = window.SjkRealtime.subscribe(
+            this._subscriptionKey(),
+            'coupons',
+            () => window.SjkModule.getWhere('coupons', 'provider_id', '==', providerId),
+            this.callback
+        );
     },
 
     stop() {
@@ -151,6 +168,44 @@ const ZsZizhuYewu = {
         }
     },
 
+    // 解析 giveAll 的业务赠送结果：接口 success=true 仅代表请求跑完，业务成败看 data（successCount/failedCount）
+    // 实测存在“0 成功 1 失败（该操作需要登录/本月额度已用完）”但外层 success:true 的返回，不能标 done。
+    resolveGiftOutcome(result) {
+        const fallbackMsg = String(result?.message || '').trim();
+        if (!result || result.success === false) {
+            return { done: false, error: fallbackMsg || '赠送失败。' };
+        }
+
+        const data = result.data && typeof result.data === 'object' ? result.data : null;
+        if (data) {
+            const okList = Array.isArray(data.success) ? data.success : null;
+            const okCount = data.successCount != null ? Number(data.successCount) : (okList ? okList.length : null);
+            let failCount = data.failedCount != null ? Number(data.failedCount) : null;
+            const failMap = (data.failed && typeof data.failed === 'object') ? data.failed : null;
+            if (failCount === null && failMap) {
+                failCount = Object.values(failMap).reduce((sum, items) => sum + (Array.isArray(items) ? items.length : 0), 0);
+            }
+
+            if (okCount !== null || failCount !== null) {
+                const okNum = Number(okCount) || 0;
+                if (okNum > 0) {
+                    // 全部/部分成功均为终态，部分失败明细保留在 result 中供反馈端展示
+                    return { done: true, error: '' };
+                }
+                const reasons = failMap
+                    ? Object.entries(failMap)
+                        .filter(([, items]) => Array.isArray(items) && items.length > 0)
+                        .map(([reason, items]) => reason)
+                        .filter(Boolean)
+                    : [];
+                const errorText = (reasons.length > 0 ? reasons.join('；') : '') || fallbackMsg || '赠送未成功（0 家成功）。';
+                return { done: false, error: errorText };
+            }
+        }
+
+        return { done: true, error: '' };
+    },
+
     async processOne(item) {
         if (!this.providerId || !window.SjkModule) return;
         const claimed = await this.claimTask(this.providerId, item.couponId, item.taskId);
@@ -173,10 +228,8 @@ const ZsZizhuYewu = {
 
         try {
             const result = await this.callGiftApi(coupon, inputText, 1, parseMode);
-            if (result?.success === false) {
-                throw new Error(result.message || '赠送失败。');
-            }
-            await this.finishTask(this.providerId, item.couponId, item.taskId, true, result, '');
+            const outcome = this.resolveGiftOutcome(result);
+            await this.finishTask(this.providerId, item.couponId, item.taskId, outcome.done, result, outcome.error);
         } catch (error) {
             await this.finishTask(this.providerId, item.couponId, item.taskId, false, null, error?.message || '赠送失败。');
         } finally {
