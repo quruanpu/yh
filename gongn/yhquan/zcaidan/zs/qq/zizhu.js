@@ -21,13 +21,10 @@ const ZsZizhuYewu = {
 
     _toSharingMap(docs = []) {
         return docs.reduce((acc, doc) => {
-            const couponId = doc.couponId || String(doc._id || '').split('::')[1] || '';
-            if (!couponId) return acc;
-            const node = { ...doc };
-            delete node.provider_id;
-            delete node.couponId;
-            delete node._id;
-            acc[couponId] = node;
+            if (!doc || typeof doc !== 'object' || !doc.couponId) return acc;
+            const docId = String(doc._id || '').trim() || this._couponDocId(doc.provider_id, doc.couponId);
+            // 以文档唯一主键 _id 作为键并保留完整归属字段，避免拼接 key 覆盖或回写错文档
+            acc[docId] = Object.assign({}, doc, { _docId: docId });
             return acc;
         }, {});
     },
@@ -110,8 +107,12 @@ const ZsZizhuYewu = {
         const tasks = [];
         if (!providerData || typeof providerData !== 'object') return tasks;
 
-        Object.entries(providerData).forEach(([couponId, couponNode]) => {
+        Object.values(providerData).forEach((couponNode) => {
             if (!couponNode || typeof couponNode !== 'object') return;
+            // 归属自守：只处理文档归属商家与当前监听商家一致的任务，绝不跨商家领券
+            if (couponNode.provider_id == null || String(couponNode.provider_id) !== String(this.providerId)) return;
+            const docId = couponNode._docId || this._couponDocId(this.providerId, couponNode.couponId);
+            const couponId = String(couponNode.couponId);
             const taskMap = couponNode.tasks;
             if (!taskMap || typeof taskMap !== 'object') return;
 
@@ -119,6 +120,8 @@ const ZsZizhuYewu = {
                 if (!task || typeof task !== 'object') return;
                 if (task.status !== 'pending') return;
                 tasks.push({
+                    docId,
+                    providerId: String(couponNode.provider_id),
                     couponId,
                     couponName: couponNode.coupon_name || task.activity_name || '优惠券',
                     taskId,
@@ -150,13 +153,13 @@ const ZsZizhuYewu = {
         }
     },
 
-    // 任务抢占：原子条件更新（json_patch 递归合并 + status='pending' 条件），与原事务语义一致
-    async claimTask(providerId, couponId, taskId) {
+    // 任务抢占：按文档真实 _id 原子条件更新，保证只改这一条券文档的这个任务
+    async claimTask(docId, taskId) {
         const now = Date.now();
         try {
             const res = await window.SjkModule.updateWhere(
                 'coupons',
-                this._couponDocId(providerId, couponId),
+                docId,
                 { tasks: { [taskId]: { status: 'processing', processing_at: now, updated_at: now } } },
                 'tasks.' + taskId + '.status',
                 'pending'
@@ -206,9 +209,27 @@ const ZsZizhuYewu = {
         return { done: true, error: '' };
     },
 
+    // 核验当前登录凭证所属商家与任务归属商家一致；不一致返回 null（宁可中止也绝不拿错商家凭证发券）
+    async getVerifiedCredentials(expectedProviderId) {
+        try {
+            const credentials = window.YhquanGongju?.getCredentials
+                ? await window.YhquanGongju.getCredentials()
+                : null;
+            if (!credentials) return null;
+            const credPid = String(credentials.provider_id ?? credentials.providerId ?? '').trim();
+            return credPid && credPid === String(expectedProviderId) ? credentials : null;
+        } catch (error) {
+            return null;
+        }
+    },
+
     async processOne(item) {
-        if (!this.providerId || !window.SjkModule) return;
-        const claimed = await this.claimTask(this.providerId, item.couponId, item.taskId);
+        if (!window.SjkModule || !item?.docId) return;
+        const docId = item.docId;
+        const expectedProviderId = String(item.providerId || this.providerId || '');
+        if (!expectedProviderId || String(this.providerId) !== expectedProviderId) return;
+
+        const claimed = await this.claimTask(docId, item.taskId);
         if (!claimed) return;
 
         const task = item.task || {};
@@ -216,8 +237,16 @@ const ZsZizhuYewu = {
         const parseMode = String(task.parse_mode || 'auto').trim() || 'auto';
 
         if (!inputText) {
-            await this.finishTask(this.providerId, item.couponId, item.taskId, false, null, '赠送目标为空。');
-            await this.cleanupOldTasks(item.couponId);
+            await this.finishTask(docId, item.taskId, false, null, '赠送目标为空。');
+            await this.cleanupOldTasks(docId);
+            return;
+        }
+
+        // 凭证归属强校验：抢占后再次核对实时凭证属于该券归属商家，否则安全中止不执行
+        const verifiedCredentials = await this.getVerifiedCredentials(expectedProviderId);
+        if (!verifiedCredentials || String(this.providerId) !== expectedProviderId) {
+            await this.finishTask(docId, item.taskId, false, null, '商家登录凭证与券归属商家不一致或账号已切换，已安全中止（未执行发券）。');
+            await this.cleanupOldTasks(docId);
             return;
         }
 
@@ -227,32 +256,32 @@ const ZsZizhuYewu = {
         };
 
         try {
-            const result = await this.callGiftApi(coupon, inputText, 1, parseMode);
+            const result = await this.callGiftApi(coupon, inputText, 1, parseMode, verifiedCredentials);
             const outcome = this.resolveGiftOutcome(result);
-            await this.finishTask(this.providerId, item.couponId, item.taskId, outcome.done, result, outcome.error);
+            await this.finishTask(docId, item.taskId, outcome.done, result, outcome.error);
         } catch (error) {
-            await this.finishTask(this.providerId, item.couponId, item.taskId, false, null, error?.message || '赠送失败。');
+            await this.finishTask(docId, item.taskId, false, null, error?.message || '赠送失败。');
         } finally {
-            await this.cleanupOldTasks(item.couponId);
+            await this.cleanupOldTasks(docId);
         }
     },
 
-    async callGiftApi(coupon, inputText, amount, parseMode) {
+    async callGiftApi(coupon, inputText, amount, parseMode, verifiedCredentials = null) {
         if (window.YhquanBackgroundRuntime?.callGiveAllAPI) {
-            return window.YhquanBackgroundRuntime.callGiveAllAPI(coupon, inputText, amount, parseMode);
+            return window.YhquanBackgroundRuntime.callGiveAllAPI(coupon, inputText, amount, parseMode, verifiedCredentials);
         }
 
         if (window.ZsYewu?.callGiveAllAPI) {
             const giftContext = Object.create(window.ZsYewu);
             giftContext.currentCoupon = coupon;
-            return window.ZsYewu.callGiveAllAPI.call(giftContext, inputText, amount, parseMode);
+            return window.ZsYewu.callGiveAllAPI.call(giftContext, inputText, amount, parseMode, verifiedCredentials);
         }
 
         throw new Error('赠券服务未就绪。');
     },
 
-    async finishTask(providerId, couponId, taskId, success, result, errorMessage) {
-        const docId = this._couponDocId(providerId, couponId);
+    async finishTask(docId, taskId, success, result, errorMessage) {
+        if (!docId) return;
         const doc = await window.SjkModule.get('coupons', docId);
         if (!doc) return;
         const tasks = { ...(doc.tasks || {}) };
@@ -266,9 +295,8 @@ const ZsZizhuYewu = {
         await window.SjkModule.update('coupons', docId, { tasks });
     },
 
-    async cleanupOldTasks(couponId) {
-        if (!this.providerId || !couponId || !window.SjkModule) return;
-        const docId = this._couponDocId(this.providerId, couponId);
+    async cleanupOldTasks(docId) {
+        if (!docId || !window.SjkModule) return;
         const doc = await window.SjkModule.get('coupons', docId);
         const taskMap = doc?.tasks;
         if (!taskMap || typeof taskMap !== 'object') return;

@@ -183,8 +183,8 @@ const ZsYewu = {
         }
     },
 
-    async callGiveAllAPI(inputText, amount, parseMode = 'auto') {
-        const credentials = await YhquanGongju.getCredentials();
+    async callGiveAllAPI(inputText, amount, parseMode = 'auto', overrideCredentials = null) {
+        const credentials = overrideCredentials || await YhquanGongju.getCredentials();
         if (!credentials) throw new Error('未找到登录凭证，请先登录。');
 
         const couponTypeId = this.currentCoupon.id;

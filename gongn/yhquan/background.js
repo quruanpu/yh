@@ -268,8 +268,8 @@ const YhquanBackgroundRuntime = {
         return true;
     },
 
-    async callGiveAllAPI(coupon, inputText, amount, parseMode = 'auto') {
-        const credentials = await window.YhquanGongju?.getCredentials?.();
+    async callGiveAllAPI(coupon, inputText, amount, parseMode = 'auto', overrideCredentials = null) {
+        const credentials = overrideCredentials || await window.YhquanGongju?.getCredentials?.();
         if (!credentials) throw new Error('未找到登录凭证，请先登录。');
 
         const couponTypeId = coupon?.id;
