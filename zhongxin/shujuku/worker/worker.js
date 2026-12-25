@@ -210,16 +210,12 @@ export class YhNotifyDO {
   }
 
   async webSocketMessage(ws, message) {
-    // subscription update: {"subscribe": ["col1","col2"]} | heartbeat: {"ping":1} -> {"type":"pong"}
+    // Heartbeat: {"ping":1} -> {"type":"pong"}
+    // Channel tags are set only at handshake via URL ?collections= (Cloudflare acceptWebSocket tags).
     try {
       const msg = JSON.parse(message);
       if (msg && msg.ping) {
         try { ws.send(JSON.stringify({ type: 'pong' })); } catch (e) { }
-        return;
-      }
-      if (Array.isArray(msg.subscribe)) {
-        const tags = msg.subscribe.filter(c => ALLOWED.has(c));
-        this.state.setTags(ws, tags);
       }
     } catch (e) { /* ignore malformed */ }
   }
