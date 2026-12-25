@@ -280,26 +280,34 @@ const ZsZizhuYewu = {
         throw new Error('赠券服务未就绪。');
     },
 
+    // 原子子键回写：json_patch 仅合并本 taskId 子树（不覆盖同文档其它并发任务），且要求当前仍为 processing 防冲掉他人终态
     async finishTask(docId, taskId, success, result, errorMessage) {
-        if (!docId) return;
-        const doc = await window.SjkModule.get('coupons', docId);
-        if (!doc) return;
-        const tasks = { ...(doc.tasks || {}) };
-        tasks[taskId] = {
-            ...(tasks[taskId] || {}),
+        if (!docId || !window.SjkModule) return;
+        const taskPatch = {
             status: success ? 'done' : 'failed',
-            result: result || null,
             error: errorMessage || '',
             updated_at: Date.now()
         };
-        await window.SjkModule.update('coupons', docId, { tasks });
+        if (result) taskPatch.result = result;
+        try {
+            await window.SjkModule.updateWhere(
+                'coupons',
+                docId,
+                { tasks: { [taskId]: taskPatch } },
+                'tasks.' + taskId + '.status',
+                'processing'
+            );
+        } catch (error) {
+            console.warn('[自助赠送] 结果原子回写失败:', error?.message || error);
+        }
     },
 
+    // 原子子键删除：Merge Patch null 仅删除指定旧终态任务键，绝不影响并发新写入的任务
     async cleanupOldTasks(docId) {
         if (!docId || !window.SjkModule) return;
         const doc = await window.SjkModule.get('coupons', docId);
         const taskMap = doc?.tasks;
-        if (!taskMap || typeof taskMap !== 'object') return;
+        if (!taskMap || typeof taskMap !== 'object' || doc.provider_id == null) return;
 
         const list = Object.entries(taskMap)
             .map(([id, task]) => ({
@@ -313,9 +321,22 @@ const ZsZizhuYewu = {
         if (overflow <= 0) return;
 
         const removable = list.filter(item => item.status === 'done' || item.status === 'failed');
-        const tasks = { ...taskMap };
-        removable.slice(0, overflow).forEach(item => { delete tasks[item.id]; });
-        await window.SjkModule.update('coupons', docId, { tasks });
+        const toDelete = removable.slice(0, overflow);
+        if (toDelete.length === 0) return;
+
+        const tasksPatch = {};
+        toDelete.forEach(item => { tasksPatch[item.id] = null; });
+        try {
+            await window.SjkModule.updateWhere(
+                'coupons',
+                docId,
+                { tasks: tasksPatch },
+                'provider_id',
+                doc.provider_id
+            );
+        } catch (error) {
+            console.warn('[自助赠送] 旧任务清理失败:', error?.message || error);
+        }
     }
 };
 
