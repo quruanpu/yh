@@ -173,6 +173,7 @@ const HdYewu = {
                 end: endDate + ' 23:59:59'
             },
             activity_url: this.getActivityUrl(activityId),
+            access_pass: String(form?.accessPass || '').trim(),
             time_refresh_behavior: refreshBehavior,
             updated_at: Date.now()
         };
@@ -927,18 +928,30 @@ const HdYewu = {
     renderShareModeSection() {
         const availability = this.getAvailabilityValue();
         const value = this.getShareModeValue(availability);
-        const disabled = availability !== 'enabled' ? 'disabled' : '';
+        const pass = String(this.shareData?.activities?.[String(this.activityId)]?.access_pass || '').trim();
+        const readOnly = availability !== 'enabled' || !!this.currentCoupon && this.isCouponInvalidForActivityOps();
+        const selectDisabled = readOnly ? 'disabled' : '';
+        const passDisabled = (value !== 'public' || readOnly) ? 'disabled' : '';
         return `
             <div class="yhquan-hd-section">
                 <div class="yhquan-hd-section-title">
-                    <span>8. 共享情况</span>
+                    <span>8. 是否共享</span>
                 </div>
-                <div class="yhquan-hd-select-wrap">
-                    <select class="yhquan-hd-select" id="yhquan-hd-share-mode" ${disabled}>
-                        <option value="public"${value === 'public' ? ' selected' : ''}>公共</option>
-                        <option value="private"${value === 'private' ? ' selected' : ''}>私有</option>
-                    </select>
-                    <i class="fa-solid fa-chevron-down yhquan-hd-select-icon"></i>
+                <div class="yhquan-hd-limit-row">
+                    <div class="yhquan-hd-limit-item">
+                        <label class="yhquan-hd-limit-label" for="yhquan-hd-share-mode">共享状态</label>
+                        <div class="yhquan-hd-select-wrap">
+                            <select class="yhquan-hd-select" id="yhquan-hd-share-mode" ${selectDisabled}>
+                                <option value="public"${value === 'public' ? ' selected' : ''}>共享</option>
+                                <option value="private"${value === 'private' ? ' selected' : ''}>私有</option>
+                            </select>
+                            <i class="fa-solid fa-chevron-down yhquan-hd-select-icon"></i>
+                        </div>
+                    </div>
+                    <div class="yhquan-hd-limit-item">
+                        <label class="yhquan-hd-limit-label" for="yhquan-hd-access-pass">访问口令</label>
+                        <input type="text" class="yhquan-hd-input" id="yhquan-hd-access-pass" placeholder="留空为公开共享" value="${YhquanGongju.escapeHtml(pass)}" ${passDisabled}>
+                    </div>
                 </div>
             </div>
         `;
@@ -1039,6 +1052,9 @@ const HdYewu = {
         if (availableStatus !== 'enabled') {
             shareMode = 'private';
         }
+        const accessPass = availableStatus === 'enabled' && shareMode === 'public'
+            ? String(document.getElementById('yhquan-hd-access-pass')?.value || '').trim()
+            : '';
 
         return {
             keyword,
@@ -1051,6 +1067,7 @@ const HdYewu = {
             selectedAreaIds,
             availableStatus,
             shareMode,
+            accessPass,
             timeRefreshBehavior: availableStatus === 'enabled' && shareMode === 'public'
                 ? this.getSelectedTimeRefreshBehavior()
                 : 'manual'
@@ -1597,7 +1614,7 @@ const HdYewu = {
         if (shareModeEl?.value === 'public' && this.isGrabEndExpiredForShare()) {
             this.applyTimeDefaultsUI();
         }
-        this.syncTimeRefreshSettingButtonState();
+        this.syncShareModeState();
     },
 
     refreshExpiredGrabTimeBeforePublicSave(form) {
@@ -1832,10 +1849,16 @@ const HdYewu = {
         const shareModeEl = document.getElementById('yhquan-hd-share-mode');
         if (!availabilityEl || !shareModeEl) return;
 
+        const readOnly = !!(this.currentCoupon && this.isCouponInvalidForActivityOps());
         const isEnabled = availabilityEl.value === 'enabled';
-        shareModeEl.disabled = !isEnabled;
+        shareModeEl.disabled = !isEnabled || readOnly;
         if (!isEnabled) {
             shareModeEl.value = 'private';
+        }
+
+        const passInput = document.getElementById('yhquan-hd-access-pass');
+        if (passInput) {
+            passInput.disabled = !isEnabled || shareModeEl.value !== 'public' || readOnly;
         }
         this.syncTimeRefreshSettingButtonState();
     },
