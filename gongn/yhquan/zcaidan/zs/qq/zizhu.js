@@ -9,7 +9,7 @@ const ZsZizhuYewu = {
     processing: false,
     latestData: null,
     needsScan: false,
-    maxTaskRecords: 10,
+    maxTaskRecords: 50,
 
     _normalizeId(value) {
         return String(value ?? '').trim().replace(/[.#$/[\]]/g, '_') || 'unknown';
