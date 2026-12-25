@@ -128,47 +128,6 @@ async function handle(body, env) {
       if (changed) await notifyCollection(env, col);
       return { changed };
     }
-    case 'getSharedPublic': {
-      // 只读：共享公开视图——服务端剥离带访问口令的活动节点，不下发给访客
-      const res = await db.prepare("SELECT id, data FROM docs WHERE collection='coupons'").all();
-      const list = [];
-      for (const r of (res.results || [])) {
-        const doc = JSON.parse(r.data);
-        const acts = (doc.activities && typeof doc.activities === 'object') ? doc.activities : {};
-        const pubActs = {};
-        for (const [k, v] of Object.entries(acts)) {
-          if (v && typeof v === 'object' && String(v.access_pass || '').trim()) continue;
-          pubActs[k] = v;
-        }
-        list.push({ ...doc, _id: r.id, activities: pubActs });
-      }
-      return list;
-    }
-    case 'getSharedByPass': {
-      // 只读：按口令实时从数据库查询精确匹配的活动（仅下发口令匹配的活动节点，且不回传口令字段本身）
-      const pass = String(body.pass || '').trim();
-      if (!pass) return [];
-      const res = await db.prepare(
-        "SELECT id, data FROM docs WHERE collection='coupons' "
-        + "AND EXISTS (SELECT 1 FROM json_each(data, '$.activities') WHERE json_extract(value, '$.access_pass') = ?1)"
-      ).bind(pass).all();
-      const list = [];
-      for (const r of (res.results || [])) {
-        const doc = JSON.parse(r.data);
-        const acts = (doc.activities && typeof doc.activities === 'object') ? doc.activities : {};
-        const matched = {};
-        for (const [k, v] of Object.entries(acts)) {
-          if (v && typeof v === 'object' && String(v.access_pass || '').trim() === pass) {
-            const node = { ...v };
-            delete node.access_pass;
-            matched[k] = node;
-          }
-        }
-        if (Object.keys(matched).length === 0) continue;
-        list.push({ ...doc, _id: r.id, activities: matched, tasks: {} });
-      }
-      return list;
-    }
     default:
       throw new Error('UNKNOWN_OP: ' + body.op);
   }
