@@ -3,7 +3,7 @@ const ScmLoginModule = {
     // 配置
     config: {
         apiBase: 'https://1317825751-7n6chwizun.ap-guangzhou.tencentscf.com',
-        ocrUrl: 'https://1317825751-0h646no0fx.ap-guangzhou.tencentscf.com',
+        ocrUrl: 'https://1317825751-7otrks7ek1.ap-guangzhou.tencentscf.com',
         pollInterval: 1000, // 轮询间隔1秒
         qrcodeTimeout: 300000 // 二维码超时5分钟
     },
@@ -79,32 +79,22 @@ const ScmLoginModule = {
         }
     },
 
-    // OCR识别验证码
+    // OCR识别验证码（云函数 tongyong-ocr：onnxruntime 本地推理，digits 纯数字约束模式）
     async recognizeCaptcha(captchaBase64) {
-        if (!this.config.ocrUrl) {
-            console.warn('OCR接口未配置');
-            return null;
-        }
+        if (!captchaBase64) return null;
         try {
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 10000); // 10秒超时
-
             const response = await fetch(this.config.ocrUrl, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ image: captchaBase64 }),
-                signal: controller.signal
+                body: JSON.stringify({ image: captchaBase64, charset: 'digits' })
             });
-
-            clearTimeout(timeoutId);
             const result = await response.json();
-            return result.success ? result.result : null;
-        } catch (error) {
-            if (error.name === 'AbortError') {
-                console.warn('OCR识别超时（10秒），请手动输入验证码');
-            } else {
-                console.error('OCR识别失败:', error);
+            if (result && result.success && result.result && /^\d{4,5}$/.test(result.result)) {
+                return result.result;
             }
+            return null;
+        } catch (error) {
+            console.error('OCR识别失败:', error);
             return null;
         }
     },

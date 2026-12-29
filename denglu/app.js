@@ -1568,15 +1568,23 @@ const LoginModule = {
             nextBtn.textContent = '识别中...';
 
             try {
-                const result = await ScmLoginModule.recognizeCaptcha(this.state.captchaData.captcha_base64);
-                if (result) {
-                    captcha = result;
-                    captchaInput.value = result;
-                    captchaInput.disabled = false;
-                    console.log('验证码自动识别:', result);
-                } else {
-                    throw new Error('验证码识别失败');
+                let result = null;
+                for (let attempt = 0; attempt < 4; attempt++) {
+                    if (attempt > 0) {
+                        await this.loadCaptcha();
+                        captchaInput.disabled = true;
+                    }
+                    const code = await ScmLoginModule.recognizeCaptcha(this.state.captchaData?.captcha_base64);
+                    if (code && /^\d{4,5}$/.test(code)) {
+                        result = code;
+                        break;
+                    }
                 }
+                if (!result) throw new Error('验证码识别失败');
+                captcha = result;
+                captchaInput.value = result;
+                captchaInput.disabled = false;
+                console.log('验证码自动识别:', result);
             } catch (error) {
                 captchaInput.value = '';
                 captchaInput.placeholder = '请输入验证码';
