@@ -101,7 +101,7 @@ bindBatchGroupRows() {
 
 getBatchTargetValueForDisplayRow(row, metricName, targetRange) {
     if (!row) return '';
-    // 计算行（合并行）：目标按公式派生（对参与项目标做公式折叠，率目标按百分点口径）
+    // 计算行（合并行）：目标与实际值同口径派生（非率按公式折叠；率由分子、分母目标分别折叠后相除重计算）
     if (row.displayType === 'merged') {
         if (!row.formulaTree?.length || !window.YejiPlcxGsGuize?.evalFormulaTargets) return '';
         return window.YejiPlcxGsGuize.evalFormulaTargets(row.formulaTree, targetRange?.items || {}, metricName);

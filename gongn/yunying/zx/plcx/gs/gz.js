@@ -142,10 +142,19 @@ const YejiPlcxGsGuize = {
         return { valuesByKey, formatsByKey };
     },
 
-    // 目标派生：对目标 items 折叠公式（率目标同样按百分点口径）。
-    // terms: [{op,name,key}]；任一参与项缺失/为空 → ''（不猜 0）。
+    // 目标派生：与实际值同口径重计算——非率目标按公式折叠；率目标由分子目标、分母目标分别按同一公式折叠后相除（加权口径，不直接相加）。
+    // 依赖映射与实际值同源（YejiPlcxJhGuize.dependencyNames）；任一分子/分母目标缺失、为空或分母为 0 → ''（不猜 0、不回落率相加）。
     evalFormulaTargets(terms = [], items = {}, metricName = '') {
         if (!terms.length) return '';
+        const depNames = window.YejiPlcxJhGuize?.dependencyNames?.(metricName) || [];
+        if (depNames.length >= 2) {
+            const numerator = this.foldTerms(terms, term => items?.[term.key]?.targets?.[depNames[0]]);
+            const denominator = this.foldTerms(terms, term => items?.[term.key]?.targets?.[depNames[1]]);
+            const value = numerator == null || denominator == null || denominator === 0
+                ? null
+                : numerator / denominator;
+            return value == null ? '' : value;
+        }
         const value = this.foldTerms(terms, term => items?.[term.key]?.targets?.[metricName]);
         return value == null ? '' : value;
     },
