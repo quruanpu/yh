@@ -310,7 +310,7 @@ async downloadBatchTargetTemplate() {
             return;
         }
         const range = this.getBatchTargetTemplateRangeInfo();
-        const metricFields = this.getBatchMetricFields();
+        const metricFields = this.getBatchTargetMetricFieldsForExport();
         const metricNames = metricFields.map(field => this.getMetricFieldDisplayName(field));
         const rows = this.buildBatchTargetTemplateRows(templates, metricFields, this.getActiveBatchTargetRange?.());
         await window.YejiPlcxMbGongju.downloadTemplate({
@@ -416,7 +416,11 @@ buildBatchTargetPayload(parsed) {
     const templates = this.state.templates || [];
     const byKey = new Map(templates.map(tpl => [tpl._key, tpl]));
     const byName = new Map(templates.map(tpl => [tpl.name, tpl]));
-    const metricNames = this.getBatchMetricFields().map(field => this.getMetricFieldDisplayName(field));
+    // 收录目标专用依赖列（率分子/分母目标）∪ 文件内实际填写的全部目标列，避免用户自定义依赖列被过滤丢弃
+    const metricNames = [...new Set([
+        ...this.getBatchTargetMetricFieldsForExport().map(field => this.getMetricFieldDisplayName(field)),
+        ...(parsed.metricNames || [])
+    ].filter(Boolean))];
     const items = {};
 
     parsed.items.forEach(item => {
@@ -525,6 +529,32 @@ hasBatchTargetValue(value) {
     return true;
 },
 
+// 目标模板专用指标集合：当前指标列 + 配置公式时率指标的分子/分母目标依赖字段（与实际值查询计划同源，不改变主表显示列）
+getBatchTargetMetricFieldsForExport() {
+    const base = this.getBatchMetricFields() || [];
+    if (!this.hasBatchFormulas?.()) return base;
+    return this.getMetricsWithDependencies
+        ? this.getMetricsWithDependencies(base)
+        : base;
+},
+
+// 合并行率目标因缺分子/分母目标而为空时的原因说明（仅用于单元格 title 提示）
+getMergedTargetMissingTip(metricName, formulaTree, targetRange) {
+    const depNames = window.YejiPlcxJhGuize?.dependencyNames?.(metricName) || [];
+    if (depNames.length < 2 || !formulaTree?.length) return '';
+    const items = targetRange?.items || {};
+    const missing = new Set();
+    formulaTree.forEach(term => {
+        const targets = items?.[term.key]?.targets || {};
+        depNames.forEach(depName => {
+            const v = targets[depName];
+            if (v == null || String(v).trim() === '') missing.add(depName);
+        });
+    });
+    if (!missing.size) return '';
+    return `率目标按分子/分母重计算，缺少对应目标：${[...missing].join('、')}（请点击「下载模板」获取含分子/分母目标列的新模板，补齐后重新上传）`;
+},
+
 buildBatchTargetCells(row, metric, targetRange) {
     const target = this.getBatchTargetValueForDisplayRow?.(row, metric.name, targetRange) ?? '';
     const enabled = this.isBatchRowMetricEnabled(row, metric.key);
@@ -538,9 +568,12 @@ buildBatchTargetCells(row, metric, targetRange) {
 
     const targetText = window.YejiPlcxMbGongju.formatTargetValue(target, value => this.formatBatchQueryValue(value, null), metric.name);
     const rate = row.error || row.loading || !enabled ? '' : window.YejiPlcxMbGongju.calcAchievement(actualValue, target, metric.name);
+    const missingTip = row.displayType === 'merged' && !target
+        ? this.getMergedTargetMissingTip(metric.name, row.formulaTree, targetRange)
+        : '';
     return [
         row.displayType === 'merged'
-            ? { className: 'metric num', html: this.escapeHtml(targetText || '-') }
+            ? { className: 'metric num', attrs: missingTip ? `title="${this.escapeHtml(missingTip)}"` : '', html: this.escapeHtml(targetText || '-') }
             : this.renderEditableBatchTargetCell(row, metric, targetRange, target, targetText),
         actualTrendCell,
         this.renderBatchTrendEntryCell(row, metric, targetRange, target, window.YejiPlcxMbGongju.formatAchievement(rate))
