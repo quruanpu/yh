@@ -143,13 +143,13 @@ const YejiPlcxGsGuize = {
     },
 
     // 目标派生：与实际值同口径重计算——非率目标按公式折叠；率目标由分子目标、分母目标分别按同一公式折叠后相除（加权口径，不直接相加）。
-    // 依赖映射与实际值同源（YejiPlcxJhGuize.dependencyNames）；任一分子/分母目标缺失、为空或分母为 0 → ''（不猜 0、不回落率相加）。
+    // 依赖映射与实际值同源（YejiPlcxJhGuize.dependencyNames）；目标缺对应字段时自动按增值税率换算含税/不含税补齐；全缺或分母 0 → ''（不猜 0、不相加）。
     evalFormulaTargets(terms = [], items = {}, metricName = '') {
         if (!terms.length) return '';
         const depNames = window.YejiPlcxJhGuize?.dependencyNames?.(metricName) || [];
         if (depNames.length >= 2) {
-            const numerator = this.foldTerms(terms, term => items?.[term.key]?.targets?.[depNames[0]]);
-            const denominator = this.foldTerms(terms, term => items?.[term.key]?.targets?.[depNames[1]]);
+            const numerator = this.foldDependencyTarget(terms, items, depNames[0]);
+            const denominator = this.foldDependencyTarget(terms, items, depNames[1]);
             const value = numerator == null || denominator == null || denominator === 0
                 ? null
                 : numerator / denominator;
@@ -157,6 +157,33 @@ const YejiPlcxGsGuize = {
         }
         const value = this.foldTerms(terms, term => items?.[term.key]?.targets?.[metricName]);
         return value == null ? '' : value;
+    },
+
+    TAX_RATE: 0.13,
+
+    // 按名称查找目标值的含税/不含税互换字段名（如 不含税金额 <-> 含税金额）
+    getTaxCounterpartName(fieldName = '') {
+        const text = String(fieldName || '').trim();
+        if (text.startsWith('不含税') && text.length > 3) return `含税${text.slice(3)}`;
+        if (text.startsWith('含税') && text.length > 2) return `不含税${text.slice(2)}`;
+        return '';
+    },
+
+    // 单字段目标解析（含自动换算补齐）：优先直取该字段目标；缺失时从含税/不含税对侧目标按税率换算
+    resolveOneTargetValue(targets = {}, fieldName = '') {
+        const direct = this.toNumberValue(targets[fieldName]);
+        if (direct != null) return direct;
+        const counterpart = this.getTaxCounterpartName(fieldName);
+        if (!counterpart) return null;
+        const other = this.toNumberValue(targets[counterpart]);
+        if (other == null) return null;
+        const isTaxExcluded = String(fieldName).trim().startsWith('不含税');
+        return isTaxExcluded ? other / (1 + this.TAX_RATE) : other * (1 + this.TAX_RATE);
+    },
+
+    // 参与项逐个解析目标（含自动换算补齐）后按公式折叠
+    foldDependencyTarget(terms = [], items = {}, fieldName = '') {
+        return this.foldTerms(terms, term => this.resolveOneTargetValue(items?.[term.key]?.targets || {}, fieldName));
     },
 
     // 显示行求值：resolveRow(key) 按参与项 key 返回显示行或 null。

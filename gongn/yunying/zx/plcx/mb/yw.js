@@ -310,7 +310,7 @@ async downloadBatchTargetTemplate() {
             return;
         }
         const range = this.getBatchTargetTemplateRangeInfo();
-        const metricFields = this.getBatchTargetMetricFieldsForExport();
+        const metricFields = this.getBatchMetricFields();
         const metricNames = metricFields.map(field => this.getMetricFieldDisplayName(field));
         const rows = this.buildBatchTargetTemplateRows(templates, metricFields, this.getActiveBatchTargetRange?.());
         await window.YejiPlcxMbGongju.downloadTemplate({
@@ -416,11 +416,7 @@ buildBatchTargetPayload(parsed) {
     const templates = this.state.templates || [];
     const byKey = new Map(templates.map(tpl => [tpl._key, tpl]));
     const byName = new Map(templates.map(tpl => [tpl.name, tpl]));
-    // 收录目标专用依赖列（率分子/分母目标）∪ 文件内实际填写的全部目标列，避免用户自定义依赖列被过滤丢弃
-    const metricNames = [...new Set([
-        ...this.getBatchTargetMetricFieldsForExport().map(field => this.getMetricFieldDisplayName(field)),
-        ...(parsed.metricNames || [])
-    ].filter(Boolean))];
+    const metricNames = this.getBatchMetricFields().map(field => this.getMetricFieldDisplayName(field));
     const items = {};
 
     parsed.items.forEach(item => {
@@ -529,30 +525,21 @@ hasBatchTargetValue(value) {
     return true;
 },
 
-// 目标模板专用指标集合：当前指标列 + 配置公式时率指标的分子/分母目标依赖字段（与实际值查询计划同源，不改变主表显示列）
-getBatchTargetMetricFieldsForExport() {
-    const base = this.getBatchMetricFields() || [];
-    if (!this.hasBatchFormulas?.()) return base;
-    return this.getMetricsWithDependencies
-        ? this.getMetricsWithDependencies(base)
-        : base;
-},
-
-// 合并行率目标因缺分子/分母目标而为空时的原因说明（仅用于单元格 title 提示）
+// 合并行率目标因分子/分母（含含税/不含税换算源）目标均缺失而为空时的原因说明（仅用于单元格 title 提示）
 getMergedTargetMissingTip(metricName, formulaTree, targetRange) {
+    const guize = window.YejiPlcxGsGuize;
     const depNames = window.YejiPlcxJhGuize?.dependencyNames?.(metricName) || [];
-    if (depNames.length < 2 || !formulaTree?.length) return '';
+    if (depNames.length < 2 || !formulaTree?.length || !guize) return '';
     const items = targetRange?.items || {};
     const missing = new Set();
     formulaTree.forEach(term => {
         const targets = items?.[term.key]?.targets || {};
         depNames.forEach(depName => {
-            const v = targets[depName];
-            if (v == null || String(v).trim() === '') missing.add(depName);
+            if (guize.resolveOneTargetValue(targets, depName) == null) missing.add(depName);
         });
     });
     if (!missing.size) return '';
-    return `率目标按分子/分母重计算，缺少对应目标：${[...missing].join('、')}（请点击「下载模板」获取含分子/分母目标列的新模板，补齐后重新上传）`;
+    return `率目标按分子/分母目标重计算，目标表缺少对应目标（也无可换算的含税/不含税目标）：${[...missing].join('、')}`;
 },
 
 buildBatchTargetCells(row, metric, targetRange) {
